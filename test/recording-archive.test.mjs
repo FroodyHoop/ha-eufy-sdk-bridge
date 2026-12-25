@@ -30,6 +30,23 @@ test("archive: saves each finished recording once, as <serial>/<UTC start>.mp4",
   assert.equal(calls.download.length, 2); // already on disk: not downloaded again
 });
 
+test("archive: playback serves the saved MP4 without another HomeBase download", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-01-01T19:00:00Z") });
+  const { ctx, handler, calls } = setup({
+    rows: [row("CAM1", "20260101120000")],
+    env: { RECORDINGS_DIR: tmp() },
+  });
+
+  await ctx.recordingArchiveSweep();
+  assert.equal(calls.download.length, 1); // the archive's one initial download
+
+  const out = await (await import("./helpers/recordings-fixture.mjs")).get(handler, "/recording/CAM1/20260101120000.mp4");
+  assert.equal(out.code, 200);
+  assert.equal(out.headers["content-type"], "video/mp4");
+  assert.equal(String(out.body), "MP4:CAM1:20260101120000");
+  assert.equal(calls.download.length, 1); // playback was served from disk, not P2P
+});
+
 test("archive: waits for a recording to finish, and fetches it after it leaves the station's list", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-01-01T18:00:30Z") });
   let rows = [row("CAM1", "20260101120000")]; // ends 18:00:59 UTC
