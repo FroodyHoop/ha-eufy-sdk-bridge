@@ -355,5 +355,10 @@ export function createRecordingArchive(ctx) {
     void tick();
   }
 
-  return { startRecordingArchive, recordingArchiveSweep: tick, moveOldRecordings: moveOld, archivedRecording };
+  return {
+    startRecordingArchive,
+    recordingArchiveSweep: tick,
+    moveOldRecordings: moveOld,
+    archivedRecording,
+  };
 }
