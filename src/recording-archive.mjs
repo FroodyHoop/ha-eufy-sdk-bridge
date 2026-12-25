@@ -103,7 +103,9 @@ export function createRecordingArchive(ctx) {
           !rel.startsWith(expectedPrefix) ||
           path.dirname(rel) !== match[1] ||
           !/^\d{8}T\d{6}Z\.mp4$/.test(fileName)
-        ) continue;
+        ) {
+          continue;
+        }
         index.set(key, rel);
       }
     } catch {
