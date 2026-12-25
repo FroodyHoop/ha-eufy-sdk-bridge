@@ -95,14 +95,14 @@ export function createRecordingArchive(ctx) {
     try {
       const entries = JSON.parse(fs.readFileSync(indexFile, "utf8"));
       for (const [key, rel] of Object.entries(entries)) {
-        const match = /^([\\w-]+)\\/(\\d{14})$/.exec(key);
+        const match = /^([\w-]+)\/(\d{14})$/.exec(key);
         if (!match || typeof rel !== "string") continue;
         const expectedPrefix = `${match[1]}/`;
         const fileName = path.basename(rel);
         if (
           !rel.startsWith(expectedPrefix) ||
           path.dirname(rel) !== match[1] ||
-          !/^\\d{8}T\\d{6}Z\\.mp4$/.test(fileName)
+          !/^\d{8}T\d{6}Z\.mp4$/.test(fileName)
         ) continue;
         index.set(key, rel);
       }
@@ -126,7 +126,7 @@ export function createRecordingArchive(ctx) {
 
   /** Return a completed archived MP4 for this HomeBase recording, or undefined on a cache miss. */
   async function archivedRecording(sn, name) {
-    if (!dir || !/^[\\w-]+$/.test(sn) || !/^\\d{14}$/.test(name)) return undefined;
+    if (!dir || !/^[\w-]+$/.test(sn) || !/^\d{14}$/.test(name)) return undefined;
     loadIndex();
     const rel = index.get(`${sn}/${name}`);
     if (!rel) return undefined;
