@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 
 import { loadConfig } from "../src/config.mjs";
 import { clipName, createRecordingArchive } from "../src/recording-archive.mjs";
-import { row, setup as fixture, files as all } from "./helpers/recordings-fixture.mjs";
+import { row, setup as fixture, files as all, get } from "./helpers/recordings-fixture.mjs";
 
 const setup = (opts) => fixture({ ...opts, modules: [createRecordingArchive] });
 /** Every file under `dir` but the archiver's queue. */
@@ -40,11 +40,28 @@ test("archive: playback serves the saved MP4 without another HomeBase download",
   await ctx.recordingArchiveSweep();
   assert.equal(calls.download.length, 1); // the archive's one initial download
 
-  const out = await (await import("./helpers/recordings-fixture.mjs")).get(handler, "/recording/CAM1/20260101120000.mp4");
+  const out = await get(handler, "/recording/CAM1/20260101120000.mp4");
   assert.equal(out.code, 200);
   assert.equal(out.headers["content-type"], "video/mp4");
   assert.equal(String(out.body), "MP4:CAM1:20260101120000");
   assert.equal(calls.download.length, 1); // playback was served from disk, not P2P
+});
+
+test("archive: the playback index survives a bridge restart", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-01-01T19:00:00Z") });
+  const dir = tmp();
+  const first = setup({
+    rows: [row("CAM1", "20260101120000")],
+    env: { RECORDINGS_DIR: dir },
+  });
+  await first.ctx.recordingArchiveSweep();
+  assert.equal(first.calls.download.length, 1);
+
+  const restarted = setup({ rows: [], env: { RECORDINGS_DIR: dir } });
+  const out = await get(restarted.handler, "/recording/CAM1/20260101120000.mp4");
+  assert.equal(out.code, 200);
+  assert.equal(String(out.body), "MP4:CAM1:20260101120000");
+  assert.equal(restarted.calls.download.length, 0); // no HomeBase lookup or P2P transfer after restart
 });
 
 test("archive: waits for a recording to finish, and fetches it after it leaves the station's list", async (t) => {
