@@ -137,8 +137,8 @@ export function createRecordingArchive(ctx) {
         if (e?.code !== "ENOENT") throw e;
       }
     }
-    index.delete(`${sn}/${name}`);
-    await saveIndex();
+    // Keep the index entry: a reader can race the writer between index persistence
+    // and the final atomic rename, and a transiently missing file is not proof it is gone.
     return undefined;
   }
 
