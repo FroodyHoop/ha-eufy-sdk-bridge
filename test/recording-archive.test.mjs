@@ -11,7 +11,7 @@ import { row, setup as fixture, files as all, get } from "./helpers/recordings-f
 
 const setup = (opts) => fixture({ ...opts, modules: [createRecordingArchive] });
 /** Every file under `dir` but the archiver's queue. */
-const files = (dir) => all(dir).filter((f) => f !== ".queue.json");
+const files = (dir) => all(dir).filter((f) => ![".queue.json", ".recordings-index.json"].includes(f));
 const tmp = (prefix = "rec-") => fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 
 test("clipName: the UTC start, compact", () => {
