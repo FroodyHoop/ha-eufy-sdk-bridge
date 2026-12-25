@@ -269,6 +269,21 @@ export function createRecordings(ctx) {
   /** One recording of `sn` as `{ mp4 }`, or `{ status, error, reason? }`. */
   async function recordingMp4(sn, name, { cipherId = 0 } = {}) {
     if (!STAMP.test(name)) return { status: 400, error: "a recording name is its yyyyMMddHHmmss stamp" };
+
+    // Prefer a completed local archive. This avoids opening a HomeBase P2P transfer for
+    // recordings the archive has already downloaded and muxed.
+    try {
+      const mp4 = await ctx.archivedRecording?.(sn, name);
+      if (mp4) {
+        log(`/recording ${sn} ${name}: served ${mp4.length} bytes from local archive`);
+        return { mp4, archived: true };
+      }
+    } catch (e) {
+      // A local disk/index failure must not make a recording unavailable when the HomeBase
+      // can still supply it through the existing download path.
+      log(`/recording ${sn} ${name}: archive lookup failed: ${e?.message ?? e}; falling back to HomeBase`);
+    }
+
     const found = await cameraOf(sn);
     if (!found.cam) return found;
     let snap;

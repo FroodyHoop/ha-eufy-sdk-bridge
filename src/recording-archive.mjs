@@ -62,6 +62,10 @@ export function createRecordingArchive(ctx) {
   const dir = cfg.recordingsDir;
   const log = (...a) => console.log("[bridge:recordings]", ...a);
   const queueFile = dir && path.join(dir, ".queue.json");
+  const indexFile = dir && path.join(dir, ".recordings-index.json");
+  const index = new Map(); // `${sn}/${name}` -> archive-relative MP4 path
+  let indexLoaded = false;
+  let indexWrites = Promise.resolve();
   const queued = new Map(); // `${sn}/${name}` -> { rec, attempts }
   const abandoned = new Map(); // keys given up on -> start ms; the station may still list them all day
   const offsets = new Map(); // stationSn -> its last seen local offset from UTC, in ms
@@ -83,6 +87,61 @@ export function createRecordingArchive(ctx) {
         return true;
     }
     return false;
+  }
+
+  function loadIndex() {
+    if (indexLoaded || !indexFile) return;
+    indexLoaded = true;
+    try {
+      const entries = JSON.parse(fs.readFileSync(indexFile, "utf8"));
+      for (const [key, rel] of Object.entries(entries)) {
+        const match = /^([\w-]+)\/(\d{14})$/.exec(key);
+        if (!match || typeof rel !== "string") continue;
+        const expectedPrefix = `${match[1]}/`;
+        const fileName = path.basename(rel);
+        if (
+          !rel.startsWith(expectedPrefix) ||
+          path.dirname(rel) !== match[1] ||
+          !/^\d{8}T\d{6}Z\.mp4$/.test(fileName)
+        ) {
+          continue;
+        }
+        index.set(key, rel);
+      }
+    } catch {
+      // No index yet, or an unreadable one. New archive saves populate it.
+    }
+  }
+
+  /** Persist the lookup index atomically; queued writes cannot overwrite a newer index. */
+  function saveIndex() {
+    if (!indexFile) return Promise.resolve();
+    const write = async () => {
+      await fs.promises.mkdir(dir, { recursive: true });
+      await fs.promises.writeFile(`${indexFile}.part`, JSON.stringify(Object.fromEntries(index)));
+      await fs.promises.rename(`${indexFile}.part`, indexFile);
+    };
+    const done = indexWrites.then(write, write);
+    indexWrites = done.catch(() => {});
+    return done;
+  }
+
+  /** Return a completed archived MP4 for this HomeBase recording, or undefined on a cache miss. */
+  async function archivedRecording(sn, name) {
+    if (!dir || !/^[\w-]+$/.test(sn) || !/^\d{14}$/.test(name)) return undefined;
+    loadIndex();
+    const rel = index.get(`${sn}/${name}`);
+    if (!rel) return undefined;
+    for (const root of [dir, cfg.recordingsOldDir].filter(Boolean)) {
+      try {
+        return await fs.promises.readFile(path.join(root, rel));
+      } catch (e) {
+        if (e?.code !== "ENOENT") throw e;
+      }
+    }
+    // Keep the index entry: a reader can race the writer between index persistence
+    // and the final atomic rename, and a transiently missing file is not proof it is gone.
+    return undefined;
   }
 
   function loadQueue() {
@@ -148,6 +207,11 @@ export function createRecordingArchive(ctx) {
     });
     try {
       await (ctx.muxClip ?? muxMp4)(clip, part);
+      // Persist the name-to-UTC-file mapping before publishing the completed MP4. A reader
+      // racing this short interval sees a cache miss and safely falls back to the HomeBase.
+      loadIndex();
+      index.set(`${rec.deviceSn}/${rec.name}`, rel);
+      await saveIndex();
       await fs.promises.rename(part, file);
     } finally {
       await fs.promises.rm(part, { force: true });
@@ -293,5 +357,10 @@ export function createRecordingArchive(ctx) {
     void tick();
   }
 
-  return { startRecordingArchive, recordingArchiveSweep: tick, moveOldRecordings: moveOld };
+  return {
+    startRecordingArchive,
+    recordingArchiveSweep: tick,
+    moveOldRecordings: moveOld,
+    archivedRecording,
+  };
 }
